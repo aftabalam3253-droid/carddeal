@@ -1,528 +1,398 @@
 'use client';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
-import { Search, ShieldCheck, Zap, Users, ChevronRight, Plus, Menu, X, CheckCircle2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Zap, ShieldCheck, CheckCircle2, Clock, Info, AlertCircle } from 'lucide-react';
 
-export default function Home() {
+interface Brand {
+  id?: number;
+  name: string;
+  is_popular?: boolean;
+  commission_rate?: number;
+  payout_time?: string;
+}
+
+export default function HomePage() {
   const router = useRouter();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [user, setUser] = useState<any>(null);
-  const [bestSellingCards, setBestSellingCards] = useState<any[]>([]);
-  
-  // Checkout Modal States
-  const [selectedCard, setSelectedCard] = useState<any>(null);
-  const [buying, setBuying] = useState(false);
-  const [purchasedDetails, setPurchasedDetails] = useState<any>(null);
+  const [brands, setBrands] = useState<Brand[]>([]);
+  const [selectedBrand, setSelectedBrand] = useState('');
+  const [cardValue, setCardValue] = useState('');
+  const [showAllBrands, setShowAllBrands] = useState(false);
+  const [error, setError] = useState('');
 
-  const pathname = usePathname();
+  // 1. Fetch Brands dynamically from Database API
+ useEffect(() => {
+  const fetchBrandsFromDB = async () => {
+    try {
+      const response = await fetch(
+        'http://localhost:5000/api/cards/brands'
+      );
 
-  const fetchCards = () => {
-    fetch('https://gift-card-marketplace.onrender.com/api/cards')
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setBestSellingCards(data);
-        }
-      })
-      .catch((err) => console.error('Error fetching cards:', err));
-  };
+      const result = await response.json();
 
-  useEffect(() => {
-    // Check if user is logged in
-    const storedUser = localStorage.getItem('user');
-    if (storedUser) {
-      setUser(JSON.parse(storedUser));
+      if (!response.ok) {
+        throw new Error(
+          result.message || "Failed to fetch brands"
+        );
+      }
+
+      if (!result.success || !Array.isArray(result.data)) {
+        throw new Error("Invalid brands API response");
+      }
+      setBrands(result.data);
+    } catch (err) {
+      console.error("Error fetching brands:", err);
     }
-
-    fetchCards();
-  }, []);
-
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    setUser(null);
-    router.push('/login');
   };
 
-  const handleBuyClick = (card: any) => {
-    if (!user) {
-      alert('Please login first to purchase gift cards!');
-      router.push('/login');
+  fetchBrandsFromDB();
+}, []);
+  const getBrandFee = (brandName: string, dbObj?: Brand) => {
+    if (dbObj?.commission_rate !== undefined && dbObj.commission_rate !== null) {
+      return Number(dbObj.commission_rate);
+    }
+    return 13;
+  };
+
+  const currentBrandObj = brands.find(b => b.name === selectedBrand);
+  const activeFeePercent = selectedBrand ? getBrandFee(selectedBrand, currentBrandObj) : 0;
+  const activePayoutTime = currentBrandObj?.payout_time || '15-30 Minutes';
+  
+  const expectedPayout = cardValue && Number(cardValue) > 0 && selectedBrand
+    ? Math.round(Number(cardValue) * (1 - activeFeePercent / 100))
+    : 0;
+
+  // 2. Validation & Routing to Sell Page with Auto-fill data
+  const handleQuickSell = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBrand) {
+      setError('Please select a brand first.');
       return;
     }
-    setSelectedCard(card);
-    setPurchasedDetails(null);
-  };
-
-  const handleConfirmPurchase = async () => {
-    if (!selectedCard) return;
-    setBuying(true);
-
-    try {
-      const response = await fetch('https://gift-card-marketplace.onrender.com/api/cards/buy', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          cardId: selectedCard.id,
-          buyerId: user.id,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        setPurchasedDetails(data);
-        fetchCards(); // Refresh cards to hide sold one
-      } else {
-        alert(data.message || 'Purchase failed');
-      }
-    } catch (error) {
-      console.error('Error purchasing card:', error);
-      alert('Failed to connect to server');
-    } finally {
-      setBuying(false);
+    if (!cardValue || Number(cardValue) <= 0) {
+      setError('Please enter a valid gift card value.');
+      return;
     }
+    setError('');
+    router.push(`/sell?brand=${encodeURIComponent(selectedBrand)}&balance=${cardValue}`);
   };
-
-  const popularBrands = [
-    { name: 'Amazon', logo: '🛒' },
-    { name: 'Flipkart', logo: '🛍️' },
-    { name: 'Google Play', logo: '▶️' },
-    { name: 'Myntra', logo: '👗' },
-    { name: 'Zomato', logo: '🍕' },
-    { name: 'Starbucks', logo: '☕' },
-  ];
-
-  const categories = [
-    { name: 'E-commerce', icon: '🛒' },
-    { name: 'Food & Beverages', icon: '🍔' },
-    { name: 'Entertainment', icon: '🍿' },
-    { name: 'Fashion & Lifestyle', icon: '👕' },
-    { name: 'Gaming', icon: '🎮' },
-    { name: 'Travel', icon: '✈️' },
-    { name: 'Others', icon: '✨' },
-  ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans">
-      {/* --- NAVBAR --- */}
-      <nav className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-slate-100 px-6 py-4">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2 cursor-pointer group">
-            <div className="bg-indigo-600 group-hover:bg-indigo-700 transition text-white p-2 rounded-xl font-black text-xl shadow-md shadow-indigo-200">
-              🎁
+    <div className="min-h-screen bg-slate-50 text-slate-800 font-sans flex flex-col relative">
+
+      {/* MAIN CONTENT */}
+      <main className="flex-1">
+        
+        {/* HERO SECTION */}
+        <section className="pt-10 pb-6 px-4 max-w-4xl mx-auto text-center">
+          <h1 className="text-3xl sm:text-5xl font-extrabold text-slate-900 leading-tight">
+            Buy & Sell Gift Cards
+          </h1>
+          <p className="text-slate-600 text-xs sm:text-sm mt-3 max-w-md mx-auto">
+            Sell your unused gift cards or buy available brand vouchers securely with brand-wise fast payouts.
+          </p>
+        </section>
+
+        {/* INSTANT SELL WIDGET */}
+        <section className="px-4 max-w-4xl mx-auto mb-12">
+          <div className="bg-slate-900 rounded-3xl p-6 sm:p-8 text-white shadow-xl border border-slate-800 relative overflow-hidden">
+            
+            <div className="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-bold text-white">
+                  Sell Gift Cards Instantly
+                </h2>
+                <p className="text-slate-300 text-xs mt-1">
+                  Brand-wise transparent payouts. Validated cards get paid within the specified time.
+                </p>
+              </div>
+              <span className="bg-indigo-600/40 border border-indigo-500/30 text-indigo-300 px-3 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-amber-400" /> Varies by Brand
+              </span>
             </div>
-            <span className="text-2xl font-extrabold bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">
-              GiftKart
-            </span>
-          </Link>
 
-          <div className="hidden md:flex items-center gap-8 font-medium text-slate-600 text-sm">
-            <Link 
-              href="/" 
-              className={`transition cursor-pointer ${pathname === '/' ? 'text-indigo-600 font-bold border-b-2 border-indigo-600 pb-1' : 'hover:text-indigo-600'}`}
-            >
-              Home
-            </Link>
-            <a href="#cards" className="hover:text-indigo-600 transition cursor-pointer">
-              Buy Gift Cards
-            </a>
-            <Link 
-              href="/sell" 
-              className={`transition cursor-pointer ${pathname === '/sell' ? 'text-indigo-600 font-bold border-b-2 border-indigo-600 pb-1' : 'hover:text-indigo-600'}`}
-            >
-              Sell Gift Cards
-            </Link>
-            <a href="#features" className="hover:text-indigo-600 transition cursor-pointer">
-              How It Works
-            </a>
-            <a href="#about" className="hover:text-indigo-600 transition cursor-pointer">
-              About
-            </a>
-          </div>
+            {/* Validation Error Banner */}
+            {error && (
+              <div className="mb-4 p-3 bg-rose-500/20 border border-rose-500/50 rounded-xl flex items-center space-x-2 text-rose-300 text-xs font-bold animate-in fade-in">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
 
-          <div className="hidden lg:flex items-center gap-4">
-            <Search className="w-5 h-5 text-slate-400 cursor-pointer hover:text-indigo-600 transition" />
-            {user ? (
-              <div className="flex items-center gap-3">
-                <Link href="/dashboard" className="text-sm font-bold text-indigo-600 hover:underline">
-                  Hi, {user.name} 👤
-                </Link>
-                <button
-                  onClick={handleLogout}
-                  className="bg-rose-500 hover:bg-rose-600 text-white px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer shadow-md"
+            <form onSubmit={handleQuickSell} className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end bg-slate-800 p-4 rounded-2xl border border-slate-700">
+              
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1.5">
+                  Select Brand
+                </label>
+                <select
+                  value={selectedBrand}
+                  onChange={(e) => { setSelectedBrand(e.target.value); setError(''); }}
+                  className="w-full bg-slate-900 text-white border border-slate-700 rounded-xl px-3 py-3 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer"
                 >
-                  Logout
+                  <option value="" disabled>-- Select Brand --</option>
+                  {brands.map((b, idx) => {
+                    const rate = getBrandFee(b.name, b);
+                    return (
+                      <option key={idx} value={b.name}>
+                        {b.name} — ({rate}% Fee) {b.payout_time ? `| ⏱️ ${b.payout_time}` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-300 mb-1.5">
+                  Enter Card Value (₹)
+                </label>
+                <input
+                  type="number"
+                  placeholder="e.g. 2000"
+                  value={cardValue}
+                  onChange={(e) => { setCardValue(e.target.value); setError(''); }}
+                  className="w-full bg-slate-900 text-white border border-slate-700 rounded-xl px-4 py-3 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
+                <div className="text-[11px] font-bold uppercase text-emerald-400 mb-1.5 flex justify-between">
+                  <span>Expected Payout:</span>
+                  <span className="font-extrabold text-white text-xs">₹{expectedPayout}</span>
+                </div>
+                <button
+                  type="submit"
+                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-2 rounded-xl shadow-md text-xs transition flex items-center justify-center space-x-1 cursor-pointer whitespace-nowrap"
+                >
+                  <span>Sell Now</span>
+                  <Zap className="w-3.5 h-3.5 text-yellow-300 fill-yellow-300 shrink-0" />
                 </button>
               </div>
-            ) : (
-              <>
-                <Link 
-                  href="/login" 
-                  className="px-5 py-2 text-sm font-semibold text-slate-700 hover:text-indigo-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
-                >
-                  Login
-                </Link>
-                <Link 
-                  href="/signup" 
-                  className="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-lg shadow-indigo-100 hover:shadow-indigo-200 transition cursor-pointer"
-                >
-                  Sign Up
-                </Link>
-              </>
-            )}
-          </div>
 
-          <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="md:hidden text-slate-700 cursor-pointer">
-            {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-          </button>
-        </div>
+            </form>
 
-        {mobileMenuOpen && (
-          <div className="md:hidden absolute top-full left-0 w-full bg-white border-b border-slate-200 shadow-xl py-6 px-6 flex flex-col gap-4 text-center font-medium animate-fadeIn">
-            <Link 
-              href="/" 
-              className={`py-2 rounded-xl transition cursor-pointer ${pathname === '/' ? 'bg-indigo-50 text-indigo-600 font-bold' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}
-            >
-              Home
-            </Link>
-            <a href="#cards" className="py-2 rounded-xl text-slate-600 hover:bg-slate-50 hover:text-indigo-600 transition cursor-pointer">
-              Buy Gift Cards
-            </a>
-            <Link 
-              href="/sell" 
-              className={`py-2 rounded-xl transition cursor-pointer ${pathname === '/sell' ? 'bg-indigo-50 text-indigo-600 font-bold' : 'text-slate-600 hover:bg-slate-50 hover:text-indigo-600'}`}
-            >
-              Sell Gift Cards
-            </Link>
-            <a href="#features" className="py-2 rounded-xl text-slate-600 hover:bg-slate-50 hover:text-indigo-600 transition cursor-pointer">
-              How It Works
-            </a>
-            <div className="pt-3 border-t border-slate-100 mt-2">
-              {user ? (
-                <div className="flex flex-col gap-3">
-                  <span className="text-sm font-bold text-slate-700">Hi, {user.name}</span>
-                  <button
-                    onClick={handleLogout}
-                    className="w-full py-2.5 text-sm font-semibold bg-rose-500 hover:bg-rose-600 text-white rounded-xl transition cursor-pointer shadow-md"
-                  >
-                    Logout
-                  </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-3">
-                  <Link 
-                    href="/login" 
-                    className="py-2.5 text-sm font-semibold border border-slate-200 rounded-xl text-slate-700 hover:bg-slate-50 transition text-center cursor-pointer"
-                  >
-                    Login
-                  </Link>
-                  <Link 
-                    href="/signup" 
-                    className="py-2.5 text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md transition text-center cursor-pointer"
-                  >
-                    Sign Up
-                  </Link>
-                </div>
+            {/* LIVE PAYOUT TIME BADGE FOR SELECTED BRAND */}
+            <div className="mt-4 bg-slate-800/50 border border-slate-700/60 rounded-2xl p-3 flex items-center justify-between text-xs text-slate-300">
+              <div className="flex items-center space-x-2">
+                <Info className="w-4 h-4 text-cyan-400 shrink-0" />
+                <span>
+                  {selectedBrand ? (
+                    <>Estimated Payout Time for <strong className="text-white">{selectedBrand}</strong>:</>
+                  ) : (
+                    <span className="text-amber-400 font-semibold">Please select a brand above to check payout time</span>
+                  )}
+                </span>
+              </div>
+              {selectedBrand && (
+                <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold px-3 py-1 rounded-xl text-[11px]">
+                  ⚡ {activePayoutTime} after verification
+                </span>
               )}
             </div>
-          </div>
-        )}
-      </nav>
 
-      {/* --- HERO SECTION --- */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-indigo-50/60 via-slate-50 to-white py-12 lg:py-20 px-6">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-          <div className="space-y-6">
-            <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-tight text-slate-900">
-              Buy & Sell <br />
-              <span className="bg-gradient-to-r from-indigo-600 to-violet-600 bg-clip-text text-transparent">
-                Gift Cards
-              </span> with Confidence
-            </h1>
-            <p className="text-slate-600 text-lg max-w-lg">
-              Get the best deals on popular brand gift cards or sell your unused gift cards at great prices. Fast, secure and hassle-free!
-            </p>
-
-            <div className="flex items-center bg-white p-2 rounded-2xl shadow-xl shadow-indigo-100/50 border border-slate-200 max-w-lg">
-              <Search className="w-5 h-5 text-slate-400 ml-3" />
-              <input
-                type="text"
-                placeholder="Search for brands (Amazon, Flipkart, etc.)"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full px-3 py-2 outline-none text-sm text-slate-700 bg-transparent"
-              />
-              <button className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-3 rounded-xl font-semibold text-sm transition cursor-pointer">
-                Search
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4 pt-4 border-t border-slate-200/60">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-indigo-600 flex-shrink-0" />
-                <span className="text-xs font-semibold text-slate-600">100% Secure Transactions</span>
+            <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-400 pt-4 mt-4 border-t border-slate-800">
+              <div className="flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-yellow-400" />
+                <span>Brand-Wise Fast UPI Transfer</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Zap className="w-5 h-5 text-indigo-600 flex-shrink-0" />
-                <span className="text-xs font-semibold text-slate-600">Instant Delivery</span>
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Secure Escrow</span>
               </div>
-              <div className="flex items-center gap-2">
-                <Users className="w-5 h-5 text-indigo-600 flex-shrink-0" />
-                <span className="text-xs font-semibold text-slate-600">Trusted by Thousands</span>
+              <div className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400" />
+                <span>No Hidden Charges</span>
               </div>
             </div>
-          </div>
 
-          <div className="relative flex justify-center items-center">
-            <div className="relative w-full max-w-md h-80 bg-gradient-to-tr from-indigo-500/10 to-purple-500/10 rounded-3xl p-6 flex items-center justify-center">
-              <div className="absolute top-4 right-4 bg-slate-900 text-white p-4 rounded-2xl shadow-2xl w-48 transform rotate-6 border border-slate-700">
-                <div className="text-xs font-bold text-amber-400">amazon</div>
-                <div className="text-sm font-semibold mt-2">Gift Card</div>
-              </div>
-              <div className="absolute bottom-6 left-4 bg-indigo-600 text-white p-4 rounded-2xl shadow-2xl w-48 transform -rotate-6">
-                <div className="text-xs font-bold text-cyan-200">Google Play</div>
-                <div className="text-sm font-semibold mt-2">$50 Balance</div>
-              </div>
-              <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-rose-500 text-white p-4 rounded-2xl shadow-2xl w-48 rotate-3">
-                <div className="text-xs font-bold text-rose-100">ZOMATO</div>
-                <div className="text-sm font-semibold mt-2">Food Voucher</div>
-              </div>
-            </div>
           </div>
-        </div>
-      </section>
-
-      {/* --- POPULAR BRANDS --- */}
-      <section className="max-w-7xl mx-auto px-6 py-12">
-        <div className="flex justify-between items-center mb-6">
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900">Popular Brands</h2>
-            <p className="text-slate-500 text-sm">Choose from top brands and get the best deals.</p>
-          </div>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-4">
-          {popularBrands.map((brand, idx) => (
-            <div key={idx} className="bg-white hover:border-indigo-500 border border-slate-100 shadow-sm hover:shadow-md transition rounded-2xl p-4 flex flex-col items-center justify-center cursor-pointer group">
-              <span className="text-3xl mb-2 group-hover:scale-110 transition">{brand.logo}</span>
-              <span className="text-xs font-semibold text-slate-700">{brand.name}</span>
-            </div>
-          ))}
-          <div className="bg-white hover:border-indigo-500 border border-slate-100 shadow-sm hover:shadow-md transition rounded-2xl p-4 flex flex-col items-center justify-center cursor-pointer">
-            <Plus className="w-6 h-6 text-indigo-600 mb-1" />
-            <span className="text-xs font-semibold text-indigo-600">View All</span>
-          </div>
-        </div>
-      </section>
-
-      {/* --- LIVE MARKETPLACE CARDS --- */}
-      <section id="cards" className="max-w-7xl mx-auto px-6 py-12">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900">Live Marketplace Gift Cards</h2>
-          <a href="#" className="text-indigo-600 hover:text-indigo-700 text-sm font-semibold flex items-center gap-1 cursor-pointer">
-            View All <ChevronRight className="w-4 h-4" />
-          </a>
-        </div>
+        </section>
         
-        {bestSellingCards.length === 0 ? (
-          <div className="text-center py-10 bg-white rounded-2xl border border-slate-100 shadow-sm">
-            <p className="text-slate-500 text-sm">No gift cards listed yet. Be the first to sell one!</p>
-            <Link href="/sell" className="inline-block mt-4 bg-indigo-600 text-white px-5 py-2 rounded-xl text-xs font-bold">
-              Sell Gift Card 🚀
+
+        {/* 2. How Selling Works (3 Simple Steps) */}
+        <section className="mx-auto max-w-6xl px-4 py-10">
+          <div className="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+                Simple & Secure Process
+              </span>
+              <h2 className="text-xl font-bold text-slate-900 mt-1">
+                How Selling Gift Cards Works
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500">
+              Direct UPI or Bank transfer once card details are verified.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-xs font-bold text-indigo-700 ring-1 ring-indigo-600/20">
+                01
+              </span>
+              <h3 className="mt-3 text-base font-bold text-slate-900">
+                Select Brand & Value
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                Choose your gift card brand, check live fee & payout time, and see your instant payout Estimated.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-xs font-bold text-indigo-700 ring-1 ring-indigo-600/20">
+                02
+              </span>
+              <h3 className="mt-3 text-base font-bold text-slate-900">
+                Submit Encrypted Details
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                Enter card number, PIN, and expiry safely. Your credentials are encrypted and only visible for Verification.
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-50 text-xs font-bold text-indigo-700 ring-1 ring-indigo-600/20">
+                03
+              </span>
+              <h3 className="mt-3 text-base font-bold text-slate-900">
+                Receive Fast Payout
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500">
+                Once verified, get paid directly via your saved UPI ID or Bank Account and track status in My Listings.
+              </p>
+            </div>
+          </div>
+        </section>
+        {/* POPULAR BRANDS SECTION */}
+        <section className="px-4 max-w-6xl mx-auto mb-10">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                Popular Brands & Payout Times
+              </h2>
+              <p className="text-xs text-slate-500">
+                Tap any brand to estimate payout or sell faster
+              </p>
+            </div>
+
+            <Link
+              href="/brands"
+              className="text-xs font-bold text-indigo-600 hover:text-indigo-700 hover:underline"
+            >
+              View All →
             </Link>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-6">
-            {bestSellingCards.map((card) => (
-              <div key={card.id} className="bg-white border border-slate-100 rounded-2xl p-4 shadow-sm hover:shadow-xl transition flex flex-col justify-between group">
-                <div>
-                  <div className="h-28 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 p-4 flex flex-col justify-between text-white relative overflow-hidden shadow-inner">
-                    <span className="self-end bg-black/20 backdrop-blur-md text-[10px] font-bold px-2 py-0.5 rounded-full">
-                      Verified
-                    </span>
-                    <span className="font-bold text-lg tracking-wide">{card.brand}</span>
-                  </div>
-                  <h3 className="font-bold text-slate-800 text-sm mt-3">{card.title}</h3>
-                  <p className="text-slate-400 text-xs mt-1">Value: ₹{card.balance}</p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] text-slate-400 block font-medium">Selling Price</span>
-                    <span className="text-base font-black text-emerald-600">₹{card.price}</span>
-                  </div>
-                  <button
-                    onClick={() => handleBuyClick(card)}
-                    className="bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl text-xs font-semibold shadow-md shadow-indigo-100 transition cursor-pointer"
-                  >
-                    Buy Now
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* --- BUY CHECKOUT MODAL --- */}
-      {selectedCard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl relative animate-fadeIn">
-            <button
-              onClick={() => setSelectedCard(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            {!purchasedDetails ? (
-              <div>
-                <h3 className="text-xl font-black text-slate-900 mb-2">Confirm Purchase 💳</h3>
-                <p className="text-slate-500 text-xs mb-6">Review your card details before confirming payment.</p>
-
-                <div className="bg-indigo-50/50 border border-indigo-100 p-4 rounded-2xl mb-6">
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="text-xs font-bold text-indigo-600 uppercase">{selectedCard.brand}</span>
-                    <span className="text-xs font-extrabold text-slate-900">Value: ₹{selectedCard.balance}</span>
-                  </div>
-                  <div className="text-sm font-bold text-slate-800">{selectedCard.title}</div>
-                  <div className="mt-4 pt-3 border-t border-indigo-100/60 flex justify-between items-center">
-                    <span className="text-xs text-slate-500 font-semibold">Total Price:</span>
-                    <span className="text-lg font-black text-emerald-600">₹{selectedCard.price}</span>
-                  </div>
-                </div>
-
-                <button
-                  onClick={handleConfirmPurchase}
-                  disabled={buying}
-                  className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl shadow-lg shadow-indigo-100 transition text-sm cursor-pointer"
-                >
-                  {buying ? 'Processing Payment...' : 'Confirm & Pay Now'}
-                </button>
-              </div>
-            ) : (
-              <div className="text-center py-4">
-                <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-3" />
-                <h3 className="text-xl font-black text-slate-900">Purchase Successful! 🎉</h3>
-                <p className="text-slate-500 text-xs mt-1 mb-6">Here is your gift card access information:</p>
-
-                <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl text-left space-y-3 mb-6">
-                  <div>
-                    <span className="text-[10px] font-bold text-slate-400 block uppercase">Card Number / Code</span>
-                    <span className="text-sm font-extrabold text-indigo-600 tracking-wider select-all">{purchasedDetails.cardCode}</span>
-                  </div>
-                  {purchasedDetails.cardPin && (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
+            {brands.length > 0 ? (
+              brands.filter(b => b.is_popular).slice(0, 5).map((brand, idx) => {
+                const bRate = getBrandFee(brand.name, brand);
+                const bTime = brand.payout_time || '15-30 Mins';
+                return (
+                  <div key={idx} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-center space-y-2 hover:shadow-sm transition flex flex-col justify-between">
                     <div>
-                      <span className="text-[10px] font-bold text-slate-400 block uppercase">PIN</span>
-                      <span className="text-sm font-extrabold text-slate-800 tracking-wider select-all">{purchasedDetails.cardPin}</span>
+                      <div className="h-8 flex items-center justify-center font-bold text-slate-800 text-base">{brand.name}</div>
+                      <span className="inline-block text-[10px] font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full mt-1">
+                        Fee: {bRate}%
+                      </span>
                     </div>
-                  )}
+                    <div className="text-[10px] font-bold text-emerald-600 bg-emerald-50 py-1 px-2 rounded-xl mt-2">
+                      ⏱️ {bTime}
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              ['Amazon', 'Flipkart', 'Google Play', 'Myntra', 'Zomato'].map((b, idx) => (
+                <div key={idx} className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs text-center space-y-2">
+                  <div className="h-8 flex items-center justify-center font-bold text-slate-800 text-base">{b}</div>
+                  <span className="inline-block text-[10px] font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full mt-1">Fee: 13%</span>
+                  <div className="text-[10px] font-bold text-emerald-600 bg-emerald-50 py-1 px-2 rounded-xl mt-2">⏱️ 15 Mins</div>
                 </div>
-
-                <button
-                  onClick={() => setSelectedCard(null)}
-                  className="w-full bg-slate-900 hover:bg-black text-white font-bold py-3 rounded-xl transition text-sm cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
+              ))
             )}
           </div>
-        </div>
-      )}
-
-      {/* --- SHOP BY CATEGORY --- */}
-      <section className="max-w-7xl mx-auto px-6 py-12">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900">Shop by Category</h2>
-          <a href="#" className="text-indigo-600 hover:text-indigo-700 text-sm font-semibold flex items-center gap-1 cursor-pointer">
-            View All <ChevronRight className="w-4 h-4" />
-          </a>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-4">
-          {categories.map((cat, idx) => (
-            <div key={idx} className="bg-white hover:border-indigo-500 border border-slate-100 shadow-sm transition rounded-2xl p-5 flex flex-col items-center justify-center text-center cursor-pointer group">
-              <span className="text-2xl mb-2 group-hover:scale-110 transition">{cat.icon}</span>
-              <span className="text-xs font-semibold text-slate-700">{cat.name}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* --- SELL BANNER --- */}
-      <section id="sell" className="max-w-7xl mx-auto px-6 py-12">
-        <div className="bg-gradient-to-r from-indigo-900 via-indigo-800 to-violet-900 rounded-3xl p-8 sm:p-12 text-white flex flex-col lg:flex-row justify-between items-center gap-8 shadow-2xl">
-          <div className="space-y-4 max-w-xl">
-            <h2 className="text-2xl sm:text-3xl font-black">Got Unused Gift Cards?</h2>
-            <p className="text-indigo-200 text-sm">
-              Sell your gift cards and get the best value instantly. Safe, fast and verified payouts.
+        </section>
+        {/* SELLER TIPS & QUICK FAQ (SELL FOCUS) */}
+        <section className="px-4 max-w-6xl mx-auto mb-12 grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Left: Avoid Rejection Checklist */}
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xs">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600">
+              Faster Verification
+            </span>
+            <h2 className="text-lg font-bold text-slate-900 mt-1">
+              Tips to Avoid Card Rejection
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Double-check these points before submitting your card so payouts aren&apos;t delayed.
             </p>
-            <Link href="/sell" className="inline-block bg-white text-indigo-900 hover:bg-indigo-50 px-6 py-3 rounded-xl font-bold text-sm shadow-lg transition cursor-pointer">
-              Sell Gift Card 🚀
-            </Link>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-medium text-indigo-100">
-            <div className="flex items-center gap-2 bg-white/10 px-4 py-3 rounded-xl backdrop-blur-md">
-              ✅ Quick & Easy Process
-            </div>
-            <div className="flex items-center gap-2 bg-white/10 px-4 py-3 rounded-xl backdrop-blur-md">
-              ✅ Best Market Rates
-            </div>
-            <div className="flex items-center gap-2 bg-white/10 px-4 py-3 rounded-xl backdrop-blur-md">
-              ✅ Secure & Reliable
-            </div>
-            <div className="flex items-center gap-2 bg-white/10 px-4 py-3 rounded-xl backdrop-blur-md">
-              ✅ Get Paid Fast
-            </div>
-          </div>
-        </div>
-      </section>
 
-      {/* --- FOOTER --- */}
-      <footer className="bg-slate-900 text-slate-400 pt-16 pb-12 px-6 mt-16 border-t border-slate-800">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-4 gap-10 mb-12">
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <div className="bg-indigo-600 text-white p-2 rounded-xl font-black text-lg">🎁</div>
-              <span className="text-xl font-extrabold text-white">GiftKart</span>
-            </div>
-            <p className="text-sm">Buy. Sell. Save.</p>
-          </div>
-          <div>
-            <h4 className="text-white font-semibold mb-4 text-sm">Quick Links</h4>
-            <ul className="space-y-2 text-xs">
-              <li><Link href="/" className="hover:text-white transition cursor-pointer">Home</Link></li>
-              <li><a href="#cards" className="hover:text-white transition cursor-pointer">Buy Gift Cards</a></li>
-              <li><Link href="/sell" className="hover:text-white transition cursor-pointer">Sell Gift Cards</Link></li>
-              <li><a href="#features" className="hover:text-white transition cursor-pointer">How It Works</a></li>
+            <ul className="mt-4 space-y-3 text-xs text-slate-700">
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[11px] font-bold text-emerald-700">
+                  ✓
+                </span>
+                <span>
+                  <strong>Check Validity & Balance:</strong> Ensure the gift card is active, unexpired, and has the exact balance you enter.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[11px] font-bold text-emerald-700">
+                  ✓
+                </span>
+                <span>
+                  <strong>Exact Card No &amp; PIN:</strong> Avoid extra spaces or missing digits. You can inspect your submitted card &amp; PIN anytime in Dashboard.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-[11px] font-bold text-emerald-700">
+                  ✓
+                </span>
+                <span>
+                  <strong>Keep Payout Profile Ready:</strong> Save your preferred UPI ID or Bank details in your profile for quick settlement.
+                </span>
+              </li>
             </ul>
           </div>
-          <div>
-            <h4 className="text-white font-semibold mb-4 text-sm">Support</h4>
-            <ul className="space-y-2 text-xs">
-              <li><a href="#" className="hover:text-white transition cursor-pointer">FAQs</a></li>
-              <li><a href="#" className="hover:text-white transition cursor-pointer">Contact Us</a></li>
-              <li><a href="#" className="hover:text-white transition cursor-pointer">Terms & Conditions</a></li>
-              <li><a href="#" className="hover:text-white transition cursor-pointer">Privacy Policy</a></li>
-            </ul>
-          </div>
-          <div>
-            <h4 className="text-white font-semibold mb-4 text-sm">Follow Us</h4>
-            <div className="flex gap-4">
-              <span className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center hover:bg-indigo-600 hover:text-white cursor-pointer transition">f</span>
-              <span className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center hover:bg-indigo-600 hover:text-white cursor-pointer transition">in</span>
-              <span className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center hover:bg-indigo-600 hover:text-white cursor-pointer transition">t</span>
+
+          {/* Right: Quick Selling FAQs */}
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-2xs">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+              Quick Answers
+            </span>
+            <h2 className="text-lg font-bold text-slate-900 mt-1">
+              Selling Gift Cards — FAQ
+            </h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Common questions from sellers before listing a card.
+            </p>
+
+            <div className="mt-4 space-y-3 text-xs">
+              <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-100">
+                <p className="font-bold text-slate-900">
+                  How fast do I get paid after selling?
+                </p>
+                <p className="text-slate-600 mt-1">
+                  Most brands are processed within 15–30 minutes after verification, while a few categories can take up to 1–2 hours.
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-slate-50 p-3.5 border border-slate-100">
+                <p className="font-bold text-slate-900">
+                  What if my card gets marked as Rejected?
+                </p>
+                <p className="text-slate-600 mt-1">
+                  Open your Dashboard, click on the card under My Listings, and verify your card number and PIN. Need help? Visit{" "}
+                  <Link href="/support" className="font-semibold text-indigo-600 hover:underline">
+                    Support
+                  </Link>
+                  .
+                </p>
+              </div>
             </div>
           </div>
-        </div>
-        <div className="max-w-7xl mx-auto pt-8 border-t border-slate-800 flex flex-col sm:flex-row justify-between items-center text-xs">
-          <p>© 2026 GiftKart. All rights reserved.</p>
-          <p className="mt-4 sm:mt-0 text-slate-500">Made with ❤️ for Gift Card Lovers</p>
-        </div>
-      </footer>
+        </section>
+      </main>
+
     </div>
   );
 }

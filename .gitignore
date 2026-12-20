@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+client/node_modules/
+
+# Environment variables (Passwords & Keys)
+.env
+.env.local
+.env.*.local
+client/.env
+client/.env.local
+
+# Build folders
+dist/
+.next/
+client/.next/
+out/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

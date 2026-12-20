@@ -6,9 +6,6 @@ import cardRoutes from './routes/card.routes';
 import authRoutes from './routes/auth.routes'; // Auth routes import kiye
 import adminRoutes from './routes/admin.routes';
 
-
-
-
 dotenv.config();
 
 const app: Application = express();
@@ -16,7 +13,7 @@ const PORT = process.env.PORT || 5000;
 
 app.use(cors());
 app.use(express.json());
-app.use('/api/cards', cardRoutes);
+app.use('/api', cardRoutes);
 
 // API Routes
 app.use('/api/auth', authRoutes); // Auth routes yahan mount kiye gaye hain
@@ -30,3 +27,4 @@ app.listen(PORT, () => {
 });
 // Routes connection
 app.use('/api/admin', adminRoutes);
+

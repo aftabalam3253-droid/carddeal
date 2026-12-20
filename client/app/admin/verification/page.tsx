@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { ShieldCheck, CheckCircle2, XCircle, AlertTriangle, Eye, Lock, ExternalLink, Check, User } from 'lucide-react';
 
-export default function VerificationCenter() {
+function VerificationContent() {
   const [cards, setCards] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedCard, setSelectedCard] = useState<any>(null);
@@ -11,11 +12,23 @@ export default function VerificationCenter() {
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const searchParams = useSearchParams();
+  const inspectId = searchParams.get('inspect');
+  const router = useRouter();
+
   const fetchQueue = () => {
-    fetch('https://gift-card-marketplace.onrender.com/api/admin/verification-queue')
+    fetch('http://localhost:5000/api/admin/verification-queue')
       .then((res) => res.json())
       .then((data) => {
-        if (Array.isArray(data)) setCards(data);
+        if (Array.isArray(data)) {
+          setCards(data);
+          if (inspectId) {
+            const matched = data.find((c: any) => c.id.toString() === inspectId);
+            if (matched) {
+              setSelectedCard(matched);
+            }
+          }
+        }
         setLoading(false);
       })
       .catch((err) => {
@@ -26,11 +39,11 @@ export default function VerificationCenter() {
 
   useEffect(() => {
     fetchQueue();
-  }, []);
+  }, [inspectId]);
 
   const handleAction = async (cardId: number, status: string, reason?: string) => {
     try {
-      const res = await fetch(`https://gift-card-marketplace.onrender.com/api/admin/sell-requests/${cardId}/status`, {
+      const res = await fetch(`http://localhost:5000/api/admin/sell-requests/${cardId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status, reason }),
@@ -38,7 +51,8 @@ export default function VerificationCenter() {
       if (res.ok) {
         setSelectedCard(null);
         setShowRejectModal(false);
-        fetchQueue();
+        // Action ke baad seedha Sell Requests ledger par wapas bhej dein
+        router.push('/admin/sell-requests');
       } else {
         alert('Failed to update status');
       }
@@ -47,14 +61,39 @@ export default function VerificationCenter() {
     }
   };
 
-  const handleCheckAndRedirect = (cardNumber: string) => {
-    navigator.clipboard.writeText(cardNumber);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-    window.open('https://www.flipkart.com/account/giftcard', '_blank');
+  const handleCheckAndRedirect = (
+    cardNumber: string,
+    checkNowLink?: string | null
+  ) => {
+    if (cardNumber) {
+      navigator.clipboard.writeText(cardNumber);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+
+    const targetUrl = checkNowLink?.trim();
+
+    if (!targetUrl) {
+      alert("Is brand ke liye check_now_link set nahi hai.");
+      return;
+    }
+
+    const normalizedUrl = /^https?:\/\//i.test(targetUrl)
+      ? targetUrl
+      : `https://${targetUrl}`;
+
+    window.open(normalizedUrl, "_blank", "noopener,noreferrer");
   };
 
-  if (loading) return <div className="p-8 text-sm font-bold text-slate-500">Loading Verification Queue...</div>;
+  // Agar inspect ID hai aur card load ho raha hai, toh background flash rokne ke liye smooth loader dikhayein
+  if (loading || (inspectId && !selectedCard && cards.length === 0)) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-3">
+        <div className="w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+        <p className="text-xs font-bold text-slate-500">Opening Card Inspection...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -150,8 +189,9 @@ export default function VerificationCenter() {
                 onClick={() => {
                   setSelectedCard(null);
                   setShowRejectModal(false);
+                  if (inspectId) router.push('/admin/sell-requests');
                 }}
-                className="text-slate-400 hover:text-slate-600 p-1 font-bold text-base"
+                className="text-slate-400 hover:text-slate-600 p-1 font-bold text-base cursor-pointer"
               >
                 ✕
               </button>
@@ -171,7 +211,7 @@ export default function VerificationCenter() {
                 </span>
 
                 <button
-                  onClick={() => handleCheckAndRedirect(selectedCard.card_number)}
+                  onClick={() => handleCheckAndRedirect(selectedCard.card_number, selectedCard.check_now_link)}
                   className="bg-sky-600 hover:bg-sky-700 text-white px-3 py-1.5 rounded-xl font-bold text-[11px] transition shadow-md flex items-center gap-1.5 cursor-pointer"
                 >
                   {copied ? <Check className="w-3.5 h-3.5" /> : <ExternalLink className="w-3.5 h-3.5" />}
@@ -220,20 +260,20 @@ export default function VerificationCenter() {
                   className="w-full bg-white border border-rose-200 rounded-xl p-2 text-xs font-semibold text-slate-800"
                 >
                   <option value="Invalid Code or PIN">Invalid Code or PIN</option>
-                  <option value="Zero or Mismatched Balance">Zero or Mismatched Balance</option>
+                  <option value="Zero or Already Redeemed Code">Zero or Mismatched Balance</option>
                   <option value="Fake / Junk Text Entry">Fake / Junk Text Entry</option>
                   <option value="Already Redeemed Code">Already Redeemed Code</option>
                 </select>
                 <div className="flex justify-end gap-2 pt-1">
                   <button
                     onClick={() => setShowRejectModal(false)}
-                    className="px-3 py-1.5 bg-white text-slate-600 font-bold text-xs rounded-xl border border-slate-200"
+                    className="px-3 py-1.5 bg-white text-slate-600 font-bold text-xs rounded-xl border border-slate-200 cursor-pointer"
                   >
                     Back
                   </button>
                   <button
                     onClick={() => handleAction(selectedCard.id, 'rejected', rejectReason)}
-                    className="px-3 py-1.5 bg-rose-600 text-white font-bold text-xs rounded-xl hover:bg-rose-700"
+                    className="px-3 py-1.5 bg-rose-600 text-white font-bold text-xs rounded-xl hover:bg-rose-700 cursor-pointer"
                   >
                     Confirm Rejection
                   </button>
@@ -259,5 +299,13 @@ export default function VerificationCenter() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function VerificationCenter() {
+  return (
+    <Suspense fallback={<div className="p-8 text-sm font-bold text-slate-500">Loading...</div>}>
+      <VerificationContent />
+    </Suspense>
   );
 }

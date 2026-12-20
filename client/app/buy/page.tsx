@@ -1,149 +1,566 @@
-'use client';
+"use client";
 
-import { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from "react";
 
-interface Card {
-  id: number;
-  title: string;
+interface BuyCardItem {
+  id: string;
   brand: string;
-  balance: number;
-  price: number;
-  card_number: string;
+  balance: number; // Original Card Value (e.g. 1000)
+  sellingPrice: number; // Buyer Price (e.g. 920)
+  expiryDate: string;
 }
 
-export default function BuyCardsPage() {
-  const [cards, setCards] = useState<Card[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [search, setSearch] = useState<string>('');
-  const [selectedBrand, setSelectedBrand] = useState<string>('All');
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+export default function BuyGiftCardsPage() {
+  const [cards, setCards] = useState<BuyCardItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [selectedBrand, setSelectedBrand] = useState("ALL");
+  const [sortBy, setSortBy] = useState<"DISCOUNT" | "PRICE_LOW">("DISCOUNT");
+
+  // Brands fetched from backend for Request Modal
+  const [brandOptions, setBrandOptions] = useState<string[]>([]);
+  const [loadingBrands, setLoadingBrands] = useState(false);
+  const [isOtherBrand, setIsOtherBrand] = useState(false);
+
+  // Card Request Modal States
+  const [isRequestOpen, setIsRequestOpen] = useState(false);
+  const [reqBrand, setReqBrand] = useState("");
+  const [reqValue, setReqValue] = useState("");
+  const [reqContact, setReqContact] = useState("");
+  const [reqNotes, setReqNotes] = useState("");
+  const [submittingReq, setSubmittingReq] = useState(false);
+  const [reqSuccess, setReqSuccess] = useState<string | null>(null);
+  const [reqError, setReqError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('https://gift-card-marketplace.onrender.com/api/cards')
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setCards(data);
+    let active = true;
+
+    const loadAvailableCards = async () => {
+      try {
+        setLoading(true);
+        const endpoints = [
+          `${API_BASE}/api/cards`,
+        ];
+
+        for (const url of endpoints) {
+          try {
+            const res = await fetch(url);
+            if (!res.ok) continue;
+
+            const json = await res.json();
+            const rawList = Array.isArray(json)
+              ? json
+              : json?.cards || json?.data || [];
+
+            if (!Array.isArray(rawList)) continue;
+
+            const normalized: BuyCardItem[] = rawList
+              .filter((c: any) => {
+                const status = String(c.status || "").toUpperCase();
+                const isSold = Boolean(c.is_sold ?? c.isSold ?? false);
+                return (
+                  !isSold &&
+                  (status === "VERIFIED" ||
+                    status === "APPROVED" ||
+                    status === "AVAILABLE" ||
+                    status === "")
+                );
+              })
+              .map((c: any, idx: number) => ({
+                id: String(c.id ?? idx),
+                brand: c.brand || c.brand_name || "Gift Card",
+                balance: Number(c.balance ?? c.card_value ?? c.price ?? 0),
+                sellingPrice: Number(
+                  c.selling_price ?? c.sellingPrice ?? c.price ?? c.balance ?? 0
+                ),
+                expiryDate: c.expiry_date
+                  ? new Date(c.expiry_date).toLocaleDateString("en-IN")
+                  : c.expiryDate || "",
+              }));
+
+            if (active) {
+              setCards(normalized);
+            }
+            break;
+          } catch {
+            // Try next endpoint
+          }
         }
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error('Error fetching cards:', err);
-        setLoading(false);
-      });
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    const loadBrandOptions = async () => {
+      try {
+        setLoadingBrands(true);
+        const endpoints = [
+          `${API_BASE}/api/cards/brands`,
+        ];
+
+        for (const url of endpoints) {
+          try {
+            const res = await fetch(url);
+            if (!res.ok) continue;
+
+            const json = await res.json();
+            const rawList = Array.isArray(json)
+              ? json
+              : json?.brands || json?.data || [];
+
+            if (!Array.isArray(rawList)) continue;
+
+            const names = Array.from(
+              new Set(
+                rawList
+                  .map((b: any) =>
+                    typeof b === "string"
+                      ? b.trim()
+                      : String(b?.name || b?.brand_name || "").trim()
+                  )
+                  .filter(Boolean)
+              )
+            );
+
+            if (active && names.length > 0) {
+              setBrandOptions(names);
+            }
+            break;
+          } catch {
+            // Try next endpoint
+          }
+        }
+      } finally {
+        if (active) {
+          setLoadingBrands(false);
+        }
+      }
+    };
+
+    loadAvailableCards();
+    loadBrandOptions();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
-  // Filter cards based on search and selected brand
-  const filteredCards = cards.filter((card) => {
-    const matchesSearch = card.title.toLowerCase().includes(search.toLowerCase()) || 
-                          card.brand.toLowerCase().includes(search.toLowerCase());
-    const matchesBrand = selectedBrand === 'All' || card.brand.toLowerCase() === selectedBrand.toLowerCase();
-    return matchesSearch && matchesBrand;
-  });
+  const brands = useMemo(() => {
+    const fromCards = cards.map((c) => c.brand);
+    const merged = Array.from(new Set([...brandOptions, ...fromCards]));
+    return ["ALL", ...merged];
+  }, [cards, brandOptions]);
 
-  const brandsList = ['All', ...Array.from(new Set(cards.map((card) => card.brand)))];
+  const filteredCards = useMemo(() => {
+    return cards
+      .filter((c) => {
+        const matchesBrand =
+          selectedBrand === "ALL" || c.brand === selectedBrand;
+        const matchesSearch = c.brand
+          .toLowerCase()
+          .includes(search.trim().toLowerCase());
+        return matchesBrand && matchesSearch;
+      })
+      .sort((a, b) => {
+        if (sortBy === "PRICE_LOW") return a.sellingPrice - b.sellingPrice;
+        const discA = (a.balance - a.sellingPrice) / (a.balance || 1);
+        const discB = (b.balance - b.sellingPrice) / (b.balance || 1);
+        return discB - discA;
+      });
+  }, [cards, search, selectedBrand, sortBy]);
+
+  const openRequestModal = () => {
+    const initial =
+      search.trim() ||
+      (selectedBrand !== "ALL" ? selectedBrand : brandOptions[0] || "");
+
+    const matched = brandOptions.find(
+      (b) => b.toLowerCase() === initial.toLowerCase()
+    );
+
+    if (matched) {
+      setReqBrand(matched);
+      setIsOtherBrand(false);
+    } else if (brandOptions.length > 0 && !initial) {
+      setReqBrand(brandOptions[0]);
+      setIsOtherBrand(false);
+    } else {
+      setReqBrand(initial);
+      setIsOtherBrand(brandOptions.length === 0 || Boolean(initial));
+    }
+
+    setReqSuccess(null);
+    setReqError(null);
+    setIsRequestOpen(true);
+  };
+
+  const handleCardRequestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setReqError(null);
+    setReqSuccess(null);
+
+    const numericValue = Number(reqValue);
+    if (!reqBrand.trim()) {
+      setReqError("Please select or enter a brand name.");
+      return;
+    }
+    if (!Number.isFinite(numericValue) || numericValue <= 0) {
+      setReqError("Please enter a valid desired card value.");
+      return;
+    }
+
+    try {
+      setSubmittingReq(true);
+      const token =
+        typeof window !== "undefined" ? localStorage.getItem("token") : null;
+
+      const res = await fetch(`${API_BASE}/api/cards/requests`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          brand: reqBrand.trim(),
+          desired_value: numericValue,
+          contact_info: reqContact.trim() || undefined,
+          notes: reqNotes.trim() || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.message || "Failed to submit request.");
+      }
+
+      setReqSuccess(
+        data?.message ||
+          "Card request submitted! We will notify you once available."
+      );
+      setReqValue("");
+      setReqNotes("");
+    } catch (err: any) {
+      setReqError(err?.message || "Something went wrong.");
+    } finally {
+      setSubmittingReq(false);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-gray-50 py-10 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="text-center mb-10">
-          <h1 className="text-4xl font-extrabold text-gray-900 tracking-tight sm:text-5xl">
-            Buy Gift Cards 🎁
+    <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3 border-b border-slate-200 pb-5">
+        <div>
+          <span className="text-xs font-bold uppercase tracking-wider text-indigo-600">
+            Verified Marketplace
+          </span>
+          <h1 className="text-2xl font-bold text-slate-900 mt-1">
+            Buy Discounted Gift Cards
           </h1>
-          <p className="mt-3 text-lg text-gray-500 max-w-2xl mx-auto">
-            Browse discounted gift cards from top brands and save instantly on your purchases.
+          <p className="text-xs text-slate-500 mt-1">
+            Every listed voucher is verified before going live. Instant code reveal after payment.
           </p>
         </div>
 
-        {/* Search & Filter Section */}
-        <div className="flex flex-col sm:flex-row gap-4 justify-between items-center mb-8 bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-          <div className="w-full sm:w-1/2">
-            <input
-              type="text"
-              placeholder="Search gift cards or brands..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:outline-none text-gray-800"
-            />
-          </div>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700 ring-1 ring-emerald-600/20">
+            {filteredCards.length} Verified Cards Available
+          </span>
 
-          <div className="flex items-center gap-2 overflow-x-auto w-full sm:w-auto pb-2 sm:pb-0">
-            {brandsList.map((brand) => (
-              <button
-                key={brand}
-                onClick={() => setSelectedBrand(brand)}
-                className={`px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-                  selectedBrand.toLowerCase() === brand.toLowerCase()
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
-              >
-                {brand}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={openRequestModal}
+            className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-3.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
+          >
+            + Request Card
+          </button>
         </div>
+      </div>
 
-        {/* Card Grid / Loading / Empty State */}
-        {loading ? (
-          <div className="text-center py-20">
-            <div className="inline-block animate-spin rounded-full h-10 w-10 border-4 border-indigo-600 border-t-transparent mb-4"></div>
-            <p className="text-gray-500 text-lg font-medium">Fetching available gift cards...</p>
-          </div>
-        ) : filteredCards.length === 0 ? (
-          <div className="text-center py-16 bg-white rounded-2xl border border-dashed border-gray-300">
-            <p className="text-gray-500 text-xl font-semibold mb-2">No Gift Cards Found</p>
-            <p className="text-gray-400">Try changing your search or brand filter.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredCards.map((card) => {
-              const discount = Math.round(((card.balance - card.price) / card.balance) * 100);
+      {/* Filters */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search brand (Amazon, Flipkart...)"
+          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+        />
 
-              return (
-                <div
-                  key={card.id}
-                  className="bg-white rounded-2xl shadow-sm hover:shadow-md transition-shadow border border-gray-100 overflow-hidden flex flex-col justify-between"
-                >
-                  <div className="p-6">
-                    <div className="flex items-center justify-between mb-4">
-                      <span className="px-3 py-1 bg-indigo-50 text-indigo-700 text-xs font-bold rounded-full uppercase tracking-wider">
-                        {card.brand}
+        <select
+          value={selectedBrand}
+          onChange={(e) => setSelectedBrand(e.target.value)}
+          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+        >
+          {brands.map((b) => (
+            <option key={b} value={b}>
+              {b === "ALL" ? "All Brands" : b}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as "DISCOUNT" | "PRICE_LOW")}
+          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+        >
+          <option value="DISCOUNT">Sort: Highest Discount</option>
+          <option value="PRICE_LOW">Sort: Lowest Price</option>
+        </select>
+      </div>
+
+      {/* Cards Grid */}
+      {loading ? (
+        <div className="py-12 text-center text-sm text-slate-500">
+          Loading available gift cards...
+        </div>
+      ) : filteredCards.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 py-12 px-4 text-center space-y-3">
+          <p className="text-sm font-semibold text-slate-800">
+            No matching gift cards available right now
+          </p>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            New verified vouchers are added regularly as sellers list cards. Need a specific brand or amount? Submit a request below.
+          </p>
+          <button
+            type="button"
+            onClick={openRequestModal}
+            className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700 transition cursor-pointer"
+          >
+            Request a Gift Card
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredCards.map((card) => {
+            const savings = Math.max(0, card.balance - card.sellingPrice);
+            const discountPct =
+              card.balance > 0 ? Math.round((savings / card.balance) * 100) : 0;
+
+            return (
+              <div
+                key={card.id}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs flex flex-col justify-between gap-4 hover:border-indigo-300 transition"
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-base font-bold text-slate-900">
+                      {card.brand}
+                    </h2>
+                    {discountPct > 0 && (
+                      <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-emerald-600/20">
+                        {discountPct}% OFF
                       </span>
-                      {discount > 0 && (
-                        <span className="px-2.5 py-1 bg-green-50 text-green-700 text-xs font-bold rounded-full">
-                          {discount}% OFF
-                        </span>
-                      )}
-                    </div>
-
-                    <h2 className="text-xl font-bold text-gray-800 mb-2">{card.title}</h2>
-
-                    <div className="flex justify-between items-center text-sm text-gray-500 mt-4 pt-4 border-t border-gray-50">
-                      <span>Face Value:</span>
-                      <span className="font-semibold text-gray-700 line-through">₹{card.balance}</span>
-                    </div>
+                    )}
                   </div>
 
-                  <div className="bg-gray-50 p-6 flex items-center justify-between border-t border-gray-100">
-                    <div>
-                      <span className="text-xs text-gray-400 block font-medium">Selling Price</span>
-                      <span className="text-2xl font-extrabold text-indigo-600">₹{card.price}</span>
-                    </div>
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                      ₹{card.sellingPrice.toLocaleString("en-IN")}
+                    </span>
+                    <span className="text-xs text-slate-400 line-through tabular-nums">
+                      ₹{card.balance.toLocaleString("en-IN")}
+                    </span>
+                    {savings > 0 && (
+                      <span className="text-xs font-semibold text-emerald-600">
+                        Save ₹{savings.toLocaleString("en-IN")}
+                      </span>
+                    )}
+                  </div>
 
-                    <button
-                      onClick={() => alert(`Purchase requested for: ${card.title}`)}
-                      className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-sm transition-all text-sm"
-                    >
-                      Buy Now
-                    </button>
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100 pt-2.5">
+                    <span>Valid till: {card.expiryDate || "N/A"}</span>
+                    <span className="font-semibold text-indigo-600">
+                      Verified ✓
+                    </span>
                   </div>
                 </div>
-              );
-            })}
+
+                <button
+                  type="button"
+                  className="w-full rounded-xl bg-indigo-600 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700 transition cursor-pointer"
+                >
+                  Buy Now
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Request a Gift Card Modal */}
+      {isRequestOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+          onClick={() => setIsRequestOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Request a Gift Card
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Select a brand and enter the card value you are looking for.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRequestOpen(false)}
+                aria-label="Close modal"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleCardRequestSubmit}
+              className="space-y-3 text-xs"
+            >
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Brand Name *
+                </label>
+
+                {brandOptions.length > 0 ? (
+                  <>
+                    <select
+                      value={isOtherBrand ? "__OTHER__" : reqBrand}
+                      disabled={loadingBrands}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === "__OTHER__") {
+                          setIsOtherBrand(true);
+                          setReqBrand("");
+                        } else {
+                          setIsOtherBrand(false);
+                          setReqBrand(val);
+                        }
+                      }}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                      required
+                    >
+                      <option value="" disabled>
+                        {loadingBrands
+                          ? "Loading brands..."
+                          : "-- Select a Brand --"}
+                      </option>
+                      {brandOptions.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                      <option value="__OTHER__">Other (Type brand name)</option>
+                    </select>
+
+                    {isOtherBrand && (
+                      <input
+                        type="text"
+                        value={reqBrand}
+                        onChange={(e) => setReqBrand(e.target.value)}
+                        placeholder="Enter brand name manually"
+                        className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                        required
+                      />
+                    )}
+                  </>
+                ) : (
+                  <input
+                    type="text"
+                    value={reqBrand}
+                    onChange={(e) => setReqBrand(e.target.value)}
+                    placeholder={
+                      loadingBrands
+                        ? "Loading brands..."
+                        : "e.g. Amazon, Flipkart, Swiggy"
+                    }
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                    required
+                  />
+                )}
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Desired Card Value (₹) *
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={reqValue}
+                  onChange={(e) => setReqValue(e.target.value)}
+                  placeholder="e.g. 1000"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Phone or Email (for update)
+                </label>
+                <input
+                  type="text"
+                  value={reqContact}
+                  onChange={(e) => setReqContact(e.target.value)}
+                  placeholder="Optional if already logged in"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Notes (optional)
+                </label>
+                <input
+                  type="text"
+                  value={reqNotes}
+                  onChange={(e) => setReqNotes(e.target.value)}
+                  placeholder="e.g. Need before tonight or specific denomination"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+
+              {reqError && (
+                <p className="rounded-lg bg-rose-50 px-3 py-2 text-rose-700 font-medium">
+                  {reqError}
+                </p>
+              )}
+
+              {reqSuccess && (
+                <p className="rounded-lg bg-emerald-50 px-3 py-2 text-emerald-700 font-medium">
+                  {reqSuccess}
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsRequestOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingReq}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                >
+                  {submittingReq ? "Submitting..." : "Submit Request"}
+                </button>
+              </div>
+            </form>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

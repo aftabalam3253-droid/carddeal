@@ -5,7 +5,8 @@ import { usePathname } from 'next/navigation';
 import { 
   LayoutDashboard, Users, Tag, ShoppingCart, ArrowUpRight, 
   ShieldCheck, Wallet, Ticket, Headphones, BarChart3, 
-  Settings, Bell, Search, FileText, Lock, Menu, X
+  Settings, Bell, Search, FileText, Lock, Menu, X,
+  ArrowDownLeft
 } from 'lucide-react';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -72,6 +73,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <Link href="/admin/sell-requests" onClick={() => setSidebarOpen(false)} className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition">
             <ArrowUpRight className="w-4 h-4" /> Sell Requests
           </Link>
+          <Link href="/admin/card-requests" onClick={() => setSidebarOpen(false)} className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition">
+            <ArrowDownLeft className="w-4 h-4" /> Buy Requests
+          </Link>
+        
           <Link href="/admin/verification" onClick={() => setSidebarOpen(false)} className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white transition">
             <ShieldCheck className="w-4 h-4" /> Verification Center
           </Link>
