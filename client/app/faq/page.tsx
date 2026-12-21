@@ -17,11 +17,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-const [year, setYear] = useState(2026);
 
-useEffect(() => {
-  setYear(new Date().getFullYear());
-}, []);
 const categories = [
   {
     id: 'all',
@@ -173,6 +169,11 @@ const faqs = [
 ];
 
 export default function FAQPage() {
+  const [year, setYear] = useState(2026);
+
+  useEffect(() => {
+    setYear(new Date().getFullYear());
+  }, []);
   const [activeCategory, setActiveCategory] = useState('all');
   const [openIndex, setOpenIndex] = useState<string | null>('payment-0');
   const [search, setSearch] = useState('');
