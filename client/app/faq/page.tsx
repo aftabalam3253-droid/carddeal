@@ -1,7 +1,6 @@
-
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronDown,
@@ -18,7 +17,11 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+const [year, setYear] = useState(2026);
 
+useEffect(() => {
+  setYear(new Date().getFullYear());
+}, []);
 const categories = [
   {
     id: 'all',
@@ -528,7 +531,7 @@ export default function FAQPage() {
       {/* Footer Note */}
       <div className="border-t border-slate-200 bg-white px-5 py-5 text-center">
         <p className="text-xs text-slate-400">
-          © {new Date().getFullYear()} CARDORA. All rights reserved.
+          &copy; {year} CARDORA. All rights reserved.
         </p>
       </div>
 
